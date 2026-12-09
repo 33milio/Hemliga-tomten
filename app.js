@@ -4,7 +4,7 @@
   const STORE_KEY = 'tomte.groups.v1';
   const TEMPLATE_KEY = 'tomte.template.v1';
   const ME_KEY = 'tomte.me.v1';
-  const APP_VERSION = 4;
+  const APP_VERSION = 5;
 
   const DEFAULT_TEMPLATE =
 `Hej [NAMN]! 🎅
@@ -333,6 +333,7 @@ Berätta inte för någon! 🤫`;
       const g = newGroup();
       groups.push(g);
       currentId = g.id;
+      localStorage.setItem('tomte.last', g.id);
       view = 'group';
       save();
       render();
@@ -341,6 +342,7 @@ Berätta inte för någon! 🤫`;
       el.onclick = e => {
         if (e.target.closest('[data-del]')) return;
         currentId = el.dataset.open;
+        localStorage.setItem('tomte.last', currentId);
         view = 'group';
         render();
       };
@@ -435,6 +437,7 @@ Berätta inte för någon! 🤫`;
       <p class="lead">Lägg till alla som ska vara med i lottningen.</p>
       ${hasContacts ? `<button class="btn soft block" id="pickContacts">📇 Välj från kontakter</button>
         <p class="small muted" style="margin:8px 4px 0">Tryck på varje kontakt så att den får en bock ✓. Tryck sedan på <b>Klart</b>.</p>` : ''}
+      <button class="btn ghost block sm" id="otherWays" style="margin-top:10px">Fler sätt att hämta kontakter</button>
       <div class="card" style="margin-top:14px">
         <label class="field"><span>Namn</span>
           <input type="text" id="pName" placeholder="Namn" autocomplete="off" autocapitalize="words">
@@ -477,7 +480,8 @@ Berätta inte för någon! 🤫`;
     nameIn.onkeydown = e => { if (e.key === 'Enter') phoneIn.focus(); };
     phoneIn.onkeydown = e => { if (e.key === 'Enter') add(); };
 
-    if (hasContacts) $('#pickContacts').onclick = () => pickContacts(g);
+    if (hasContacts) $('#pickContacts').onclick = () => pickContacts(g, true);
+    $('#otherWays').onclick = () => otherWays(g);
 
     main.querySelectorAll('[data-remove]').forEach(b => {
       b.onclick = async () => {
@@ -523,29 +527,97 @@ Berätta inte för någon! 🤫`;
     return mobile || list[0] || '';
   }
 
-  async function pickContacts(g) {
+  async function pickContacts(g, multiple) {
     let contacts;
     try {
-      contacts = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+      contacts = await navigator.contacts.select(['name', 'tel'], { multiple: multiple !== false });
     } catch (e) {
       await alertBox('Kunde inte öppna kontakterna',
         'Telefonen svarade: <i>' + esc(e && e.message || e) + '</i><br><br>Du kan skriva in namn och nummer för hand i stället.');
       return;
     }
     if (!contacts || !contacts.length) {
-      await alertBox('Inga kontakter valdes',
-        'Telefonen skickade inga kontakter till appen.<br><br>' +
-        'I listan med kontakter måste du <b>trycka på varje person</b> så att den får en bock ✓ i stället för sin bokstav. ' +
-        'Tryck sedan på <b>Klart</b> uppe till höger.');
+      const c = await modal('Inga kontakter valdes',
+        '<p>Telefonen skickade inga kontakter till appen.</p>' +
+        (multiple !== false
+          ? '<p>Om det inte går att bocka för kontakterna i listan kan du prova att välja <b>en i taget</b> i stället.</p>'
+          : '') +
+        '<p>Det går också att hämta kontakter direkt från telefonens Kontakter-app.</p>',
+        [
+          multiple !== false ? { label: 'Välj en i taget', value: 'single', cls: 'primary block' } : null,
+          { label: 'Andra sätt', value: 'other', cls: 'ghost block' },
+          { label: 'Stäng', value: null, cls: 'ghost block' },
+        ].filter(Boolean));
+      if (c === 'single') pickContacts(g, false);
+      else if (c === 'other') otherWays(g);
       return;
     }
+    await addContactRows(g, contacts.map(c => ({
+      name: ((c.name || []).find(n => n && n.trim()) || '').trim(),
+      tels: c.tel || [],
+    })));
+    // I läget en i taget: erbjud att fortsätta med nästa.
+    if (multiple === false && $('#pickContacts')) {
+      const more = await modal('Fler kontakter?', '', [
+        { label: 'Klar', value: false },
+        { label: 'Välj en till', value: true, cls: 'primary' },
+      ]);
+      if (more) pickContacts(g, false);
+    }
+  }
 
-    // Visa vad som kom tillbaka så att man kan rätta namn innan de läggs till.
-    const rows = contacts.map((c, i) => {
-      const tel = pickPhone(c.tel);
-      const name = ((c.name || []).find(n => n && n.trim()) || '').trim();
-      return { i, name, tel };
-    });
+  // Andra sätt: dela från Kontakter-appen eller välja en .vcf-fil.
+  async function otherWays(g) {
+    const installed = matchMedia('(display-mode: standalone)').matches;
+    const c = await modal('Hämta kontakter på annat sätt', `
+      <h3 style="margin-top:0">Dela från Kontakter-appen</h3>
+      <ol style="padding-left:20px;margin:0 0 8px">
+        <li>Öppna telefonens <b>Kontakter</b>-app.</li>
+        <li>Håll fingret på en kontakt och markera sedan alla som ska vara med.</li>
+        <li>Tryck på <b>Dela</b> och välj <b>Hemliga tomten</b>.</li>
+      </ol>
+      <p class="small muted">${installed
+        ? 'Syns inte Hemliga tomten i listan? Ta bort appen från startskärmen och lägg till den igen, så uppdateras den.'
+        : 'Det kräver att appen är tillagd på startskärmen (Chrome-menyn ⋮ → Lägg till på startskärmen / Installera app).'}</p>
+      <h3>Eller: välj en kontaktfil</h3>
+      <p class="small" style="margin:0">Välj <b>Dela</b> i Kontakter-appen som ovan och spara som fil (.vcf), eller exportera kontakter till en fil. Välj sedan filen här.</p>`,
+      [
+        { label: 'Välj kontaktfil', value: 'file', cls: 'primary block' },
+        { label: 'Stäng', value: null, cls: 'ghost block' },
+      ]);
+    if (c === 'file') $('#vcfInput').click();
+  }
+
+  // Vissa appar delar kontakter som vanlig text: "Namn\n070-123 45 67".
+  function parsePlainContacts(text) {
+    const out = [];
+    let lastName = '';
+    for (const line of String(text).split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
+      const digits = line.replace(/[^\d]/g, '');
+      if (digits.length >= 7 && /^[\d\s+()\-.]+$/.test(line.replace(/^(tel|mobil|mobile|telefon)[:\s]*/i, ''))) {
+        const tel = line.replace(/^(tel|mobil|mobile|telefon)[:\s]*/i, '');
+        if (lastName) { out.push({ name: lastName, tels: [tel] }); lastName = ''; }
+        else out.push({ name: '', tels: [tel] });
+      } else {
+        lastName = line;
+      }
+    }
+    return out;
+  }
+
+  async function importVCardText(g, text) {
+    let cards = VCard.parse(text);
+    if (!cards.length) cards = parsePlainContacts(text);
+    if (!cards.length) {
+      await alertBox('Hittade inga kontakter', 'Det gick inte att läsa några kontakter ur det som delades.');
+      return;
+    }
+    await addContactRows(g, cards);
+  }
+
+  // rows: [{ name, tels: [] }]. Visar en lista att kontrollera innan de läggs till.
+  async function addContactRows(g, contacts) {
+    const rows = contacts.map((c, i) => ({ i, name: c.name || '', tel: pickPhone(c.tels) }));
     const body = `<p class="small muted" style="margin-top:0">Kontrollera namnen. Bocka ur den som inte ska vara med.</p>
       <ul class="list">${rows.map(r => `<li>
         <input type="checkbox" class="c-on" data-i="${r.i}" checked style="width:22px;height:22px;accent-color:var(--red);flex:none">
@@ -574,10 +646,10 @@ Berätta inte för någon! 🤫`;
     save();
     render();
     if (skipped.length) {
-      await alertBox(`${added} ${added === 1 ? 'person' : 'personer'} tillagda`,
+      await alertBox(`${added} ${added === 1 ? 'person tillagd' : 'personer tillagda'}`,
         'De här lades inte till eftersom namnet redan fanns eller saknades: <b>' + skipped.map(esc).join(', ') + '</b>');
     } else {
-      toast(`${added} ${added === 1 ? 'person' : 'personer'} tillagda`);
+      toast(`${added} ${added === 1 ? 'person tillagd' : 'personer tillagda'}`);
     }
   }
 
@@ -978,5 +1050,47 @@ Berätta inte för någon! 🤫`;
   groups.forEach(g => g.people.forEach(p => { p.phone = formatPhone(p.phone); }));
   save();
 
+  const vcfInput = document.createElement('input');
+  vcfInput.type = 'file';
+  vcfInput.id = 'vcfInput';
+  vcfInput.accept = '.vcf,text/vcard,text/x-vcard,text/directory';
+  vcfInput.multiple = true;
+  vcfInput.hidden = true;
+  document.body.appendChild(vcfInput);
+  vcfInput.onchange = async () => {
+    const g = current();
+    if (!g) return;
+    const texts = await Promise.all(Array.from(vcfInput.files).map(f => f.text()));
+    vcfInput.value = '';
+    importVCardText(g, texts.join('\n'));
+  };
+
+  // Kontakter som delats till appen från Kontakter-appen (se sw.js).
+  async function receiveShared() {
+    if (!new URLSearchParams(location.search).has('shared')) return;
+    history.replaceState({ app: true }, '', location.pathname);
+    let text = '';
+    try {
+      const cache = await caches.open('tomte-share');
+      const res = await cache.match('shared-contacts');
+      if (res) text = await res.text();
+      await cache.delete('shared-contacts');
+    } catch (e) { /* ingen cache */ }
+    if (!text) { toast('Inget kom med när du delade'); return; }
+    let g = groups.find(x => x.id === localStorage.getItem('tomte.last'));
+    if (!g) {
+      g = newGroup();
+      groups.push(g);
+      localStorage.setItem('tomte.last', g.id);
+    }
+    currentId = g.id;
+    view = 'group';
+    g.step = 1;
+    save();
+    render();
+    importVCardText(g, text);
+  }
+
   render();
+  receiveShared();
 })();
