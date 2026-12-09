@@ -3,6 +3,7 @@
 
   const STORE_KEY = 'tomte.groups.v1';
   const TEMPLATE_KEY = 'tomte.template.v1';
+  const ME_KEY = 'tomte.me.v1';
 
   const DEFAULT_TEMPLATE =
 `Hej [NAMN]! 🎅
@@ -61,6 +62,7 @@ Berätta inte för någon! 🤫`;
       template: localStorage.getItem(TEMPLATE_KEY) || DEFAULT_TEMPLATE,
       assignment: null, // { givarId: mottagarId }
       sent: {},
+      includeMe: null, // null = inte besvarat
       step: 0,
     };
   }
@@ -82,6 +84,13 @@ Berätta inte för någon! 🤫`;
   }
 
   function personById(g, id) { return g.people.find(p => p.id === id); }
+  function mePerson(g) { return g.people.find(p => p.me); }
+
+  function loadMe() {
+    try { return JSON.parse(localStorage.getItem(ME_KEY)) || { name: '', phone: '' }; }
+    catch (e) { return { name: '', phone: '' }; }
+  }
+  function rememberMe(p) { localStorage.setItem(ME_KEY, JSON.stringify({ name: p.name, phone: p.phone })); }
 
   function cleanPhone(phone) { return (phone || '').replace(/[^\d+]/g, ''); }
 
@@ -206,7 +215,15 @@ Berätta inte för någon! 🤫`;
 
   function stepError(g, step) {
     switch (step) {
-      case 0: return g.name.trim() ? null : 'Skriv ett gruppnamn först.';
+      case 0: {
+        if (!g.name.trim()) return 'Skriv ett gruppnamn först.';
+        if (g.includeMe === null || g.includeMe === undefined) return 'Svara på om du själv är med.';
+        const me = mePerson(g);
+        if (me && !me.name.trim()) return 'Skriv ditt namn.';
+        if (me && g.people.some(p => p !== me && p.name.toLowerCase() === me.name.trim().toLowerCase()))
+          return 'Det finns redan en deltagare som heter ' + me.name.trim() + '.';
+        return null;
+      }
       case 1: return g.people.length >= 3 ? null : 'Lägg till minst tre personer.';
       case 2: return isFeasible(g, g.exclusions, g.noMutual) ? null :
         'Undantagen går inte ihop – ta bort något undantag.';
@@ -324,7 +341,49 @@ Berätta inte för någon! 🤫`;
           ${['Julen ' + new Date().getFullYear(), 'Familjen', 'Jobbet'].map(s =>
             `<button class="chip" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}
         </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Är du själv med i lottningen?</h3>
+        <div class="row">
+          <button class="btn ${g.includeMe === true ? 'primary' : 'ghost'} grow" id="meYes">Ja, jag är med</button>
+          <button class="btn ${g.includeMe === false ? 'primary' : 'ghost'} grow" id="meNo">Nej</button>
+        </div>
+        ${g.includeMe ? `
+          <label class="field" style="margin-top:14px"><span>Ditt namn</span>
+            <input type="text" id="meName" value="${esc(mePerson(g).name)}" placeholder="Ditt namn" autocapitalize="words" autocomplete="off"></label>
+          <label class="field"><span>Ditt telefonnummer (valfritt)</span>
+            <input type="tel" id="mePhone" value="${esc(mePerson(g).phone)}" placeholder="070-123 45 67" autocomplete="off"></label>
+          <p class="small muted" style="margin:0">Du lottas som alla andra. När det är dags att skicka trycker du på <b>Se min</b> för att se vem du själv ska köpa till – utan att se de andras.</p>` : ''}
       </div>`;
+    $('#meYes').onclick = async () => {
+      if (g.includeMe === true) return;
+      if (!(await guardDraw(g))) return;
+      g.includeMe = true;
+      if (!mePerson(g)) {
+        const m = loadMe();
+        g.people.unshift({ id: uid(), name: m.name || '', phone: m.phone || '', me: true });
+      }
+      save();
+      render();
+      if (!mePerson(g).name) setTimeout(() => $('#meName') && $('#meName').focus(), 60);
+    };
+    $('#meNo').onclick = async () => {
+      if (g.includeMe === false) return;
+      const me = mePerson(g);
+      if (me && !(await guardDraw(g))) return;
+      g.includeMe = false;
+      if (me) {
+        g.people = g.people.filter(p => p !== me);
+        g.exclusions = g.exclusions.filter(e => e.a !== me.id && e.b !== me.id);
+      }
+      save();
+      render();
+    };
+    if (g.includeMe) {
+      const me = mePerson(g);
+      $('#meName').oninput = e => { me.name = e.target.value.trim(); rememberMe(me); save(); };
+      $('#mePhone').oninput = e => { me.phone = e.target.value.trim(); rememberMe(me); save(); };
+    }
     const input = $('#groupName');
     input.oninput = () => {
       g.name = input.value;
@@ -359,8 +418,8 @@ Berätta inte för någon! 🤫`;
         ${g.people.length ? `<ul class="list">${g.people.map(p => `
           <li>
             <div class="avatar">${esc(initials(p.name))}</div>
-            <div class="who"><div class="name">${esc(p.name)}</div>
-              <div class="sub">${p.phone ? esc(p.phone) : '⚠️ Inget telefonnummer'}</div></div>
+            <div class="who"><div class="name">${esc(p.name)}${p.me ? ' <span class="muted">(du)</span>' : ''}</div>
+              <div class="sub">${p.phone ? esc(p.phone) : (p.me ? 'Du ser din person i appen' : '⚠️ Inget telefonnummer')}</div></div>
             <button class="mini-btn" data-edit="${p.id}" aria-label="Ändra">✏️</button>
             <button class="mini-btn" data-remove="${p.id}" aria-label="Ta bort">✕</button>
           </li>`).join('')}</ul>`
@@ -395,6 +454,7 @@ Berätta inte för någon! 🤫`;
         if (!(await guardDraw(g))) return;
         g.people = g.people.filter(x => x.id !== p.id);
         g.exclusions = g.exclusions.filter(e => e.a !== p.id && e.b !== p.id);
+        if (p.me) g.includeMe = false;
         save();
         render();
         toast(`${p.name} togs bort`);
@@ -421,6 +481,7 @@ Berätta inte för någon! 🤫`;
     }
     p.name = res.name;
     p.phone = res.phone;
+    if (p.me) rememberMe(p);
     save();
     render();
   }
@@ -436,24 +497,56 @@ Berätta inte för någon! 🤫`;
     try {
       contacts = await navigator.contacts.select(['name', 'tel'], { multiple: true });
     } catch (e) {
-      toast('Kunde inte öppna kontakterna');
+      await alertBox('Kunde inte öppna kontakterna',
+        'Telefonen svarade: <i>' + esc(e && e.message || e) + '</i><br><br>Du kan skriva in namn och nummer för hand i stället.');
       return;
     }
-    if (!contacts || !contacts.length) return;
+    if (!contacts || !contacts.length) {
+      toast('Inga kontakter valdes');
+      return;
+    }
+
+    // Visa vad som kom tillbaka så att man kan rätta namn innan de läggs till.
+    const rows = contacts.map((c, i) => {
+      const tel = pickPhone(c.tel);
+      const name = ((c.name || []).find(n => n && n.trim()) || '').trim();
+      return { i, name, tel };
+    });
+    const body = `<p class="small muted" style="margin-top:0">Kontrollera namnen. Bocka ur den som inte ska vara med.</p>
+      <ul class="list">${rows.map(r => `<li>
+        <input type="checkbox" class="c-on" data-i="${r.i}" checked style="width:22px;height:22px;accent-color:var(--red);flex:none">
+        <div class="who">
+          <input type="text" class="c-name" data-i="${r.i}" value="${esc(r.name)}" placeholder="Skriv namn">
+          <div class="sub" style="margin-top:4px">${r.tel ? esc(r.tel) : '⚠️ Inget telefonnummer'}</div>
+        </div></li>`).join('')}</ul>`;
+    const picked = await modal(`Lägg till ${rows.length} ${rows.length === 1 ? 'kontakt' : 'kontakter'}?`, body, [
+      { label: 'Avbryt', value: null },
+      { label: 'Lägg till', cls: 'primary', value: () => rows
+          .filter(r => document.querySelector(`.c-on[data-i="${r.i}"]`).checked)
+          .map(r => ({ name: document.querySelector(`.c-name[data-i="${r.i}"]`).value.trim(), phone: r.tel })) },
+    ]);
+    if (!picked || !picked.length) return;
     if (!(await guardDraw(g))) return;
+
     let added = 0;
     const skipped = [];
-    for (const c of contacts) {
-      const name = ((c.name && c.name[0]) || '').trim();
-      if (!name) continue;
+    for (const c of picked) {
+      const name = c.name || c.phone;
+      if (!name) { skipped.push('(utan namn)'); continue; }
       if (g.people.some(p => p.name.toLowerCase() === name.toLowerCase())) { skipped.push(name); continue; }
-      g.people.push({ id: uid(), name, phone: pickPhone(c.tel) });
+      g.people.push({ id: uid(), name, phone: c.phone });
       added++;
     }
     save();
     render();
-    toast(`${added} ${added === 1 ? 'person' : 'personer'} tillagda` + (skipped.length ? ` · ${skipped.length} fanns redan` : ''));
+    if (skipped.length) {
+      await alertBox(`${added} ${added === 1 ? 'person' : 'personer'} tillagda`,
+        'De här lades inte till eftersom namnet redan fanns eller saknades: <b>' + skipped.map(esc).join(', ') + '</b>');
+    } else {
+      toast(`${added} ${added === 1 ? 'person' : 'personer'} tillagda`);
+    }
   }
+
 
   // Steg 3
   function renderExclusions(g) {
@@ -624,7 +717,7 @@ Berätta inte för någon! 🤫`;
   // Steg 6
   function renderSend(g) {
     if (!g.assignment) {
-      const noPhone = g.people.filter(p => !cleanPhone(p.phone));
+      const noPhone = g.people.filter(p => !p.me && !cleanPhone(p.phone));
       main.innerHTML = `
         <h2>Dags att lotta!</h2>
         <p class="lead">När du trycker på <b>Lotta</b> får alla en hemlig person. Du ser inte själv vem som fått vem.</p>
@@ -655,19 +748,26 @@ Berätta inte för någon! 🤫`;
 
     const sentCount = g.people.filter(p => g.sent[p.id]).length;
     const total = g.people.length;
-    const nextUnsent = g.people.find(p => !g.sent[p.id] && cleanPhone(p.phone));
+    const nextUnsent = g.people.find(p => !p.me && !g.sent[p.id] && cleanPhone(p.phone));
 
     main.innerHTML = `
       <h2>Skicka</h2>
       <p class="lead">Tryck på <b>Skicka</b>. Meddelanden öppnas med en färdig text, och du trycker på skicka där. Kom sedan tillbaka hit för nästa person.</p>
       <div class="card">
-        <div class="row"><b class="grow">${sentCount} av ${total} skickade</b>${sentCount === total ? '<span class="status-sent">Klart! 🎉</span>' : ''}</div>
+        <div class="row"><b class="grow">${sentCount} av ${total} klara</b>${sentCount === total ? '<span class="status-sent">Klart! 🎉</span>' : ''}</div>
         <div class="progress"><div style="width:${total ? (100 * sentCount / total) : 0}%"></div></div>
         ${nextUnsent ? `<a class="btn green block" style="margin-top:10px" data-sms="${nextUnsent.id}" href="${esc(smsHref(g, nextUnsent))}">Skicka till nästa: ${esc(nextUnsent.name)} ›</a>` : ''}
       </div>
       <div class="card">
         <ul class="list">${g.people.map(p => {
           const phone = cleanPhone(p.phone);
+          if (p.me) return `<li>
+            <div class="avatar">🎅</div>
+            <div class="who"><div class="name">${esc(p.name)} <span class="muted">(du)</span></div>
+              <div class="sub">${g.sent[p.id] ? '<span class="status-sent">✓ Du har sett din</span>' : 'Se vem du ska köpa till'}</div></div>
+            <a class="btn ${g.sent[p.id] ? 'ghost' : 'green'} sm" data-mine="${p.id}" href="${esc(myLink(g, p))}" target="_blank" rel="noopener">Se min</a>
+            <button class="mini-btn" data-menu="${p.id}" aria-label="Mer">⋯</button>
+          </li>`;
           return `<li>
             <div class="avatar">${esc(initials(p.name))}</div>
             <div class="who"><div class="name">${esc(p.name)}</div>
@@ -687,6 +787,11 @@ Berätta inte för någon! 🤫`;
         const id = a.dataset.sms;
         // Länken öppnar Meddelanden; markera som skickad strax efteråt.
         setTimeout(() => { g.sent[id] = true; save(); render(); }, 400);
+      });
+    });
+    main.querySelectorAll('[data-mine]').forEach(a => {
+      a.addEventListener('click', () => {
+        setTimeout(() => { g.sent[a.dataset.mine] = true; save(); render(); }, 400);
       });
     });
     main.querySelectorAll('[data-share]').forEach(b => {
@@ -713,6 +818,10 @@ Berätta inte för någon! 🤫`;
     return renderMessage(g, p, makeLink(g, p, receiver));
   }
 
+  function myLink(g, p) {
+    return makeLink(g, p, personById(g, g.assignment[p.id]));
+  }
+
   function smsHref(g, p) {
     return 'sms:' + cleanPhone(p.phone) + '?body=' + encodeURIComponent(messageFor(g, p));
   }
@@ -736,6 +845,17 @@ Berätta inte för någon! 🤫`;
   }
 
   async function personMenu(g, p) {
+    if (p.me) {
+      const phone = cleanPhone(p.phone);
+      const c = await modal(p.name + ' (du)', '<p class="small muted" style="margin-top:0">Du kan också skicka sms:et till dig själv, så har du länken kvar.</p>', [
+        phone ? { label: '💬 Skicka sms till mig', value: 'sms', cls: 'ghost block' } : null,
+        { label: '📤 Dela till mig på annat sätt', value: 'share', cls: 'ghost block' },
+        { label: 'Stäng', value: null, cls: 'primary block' },
+      ].filter(Boolean));
+      if (c === 'sms') location.href = smsHref(g, p);
+      else if (c === 'share') shareOther(g, p);
+      return;
+    }
     const choice = await modal(p.name, '', [
       { label: '👀 Visa vem ' + p.name + ' har fått', value: 'reveal', cls: 'ghost block' },
       { label: '📤 Dela på annat sätt', value: 'share', cls: 'ghost block' },
