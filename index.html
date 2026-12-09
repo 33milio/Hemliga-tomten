@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#b3261e">
+  <meta name="description" content="Ordna Hemliga tomten och skicka lottningen via sms.">
+  <title>Hemliga tomten</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" id="homeBtn" aria-label="Till startsidan" hidden>‹</button>
+    <h1 id="title">Hemliga tomten</h1>
+    <span class="topbar-spacer"></span>
+  </header>
+
+  <nav class="steps" id="steps" hidden></nav>
+
+  <main id="main"></main>
+
+  <footer class="bottombar" id="bottombar" hidden>
+    <button class="btn ghost" id="prevBtn">Tillbaka</button>
+    <button class="btn primary" id="nextBtn">Nästa</button>
+  </footer>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <h2 id="modalTitle"></h2>
+      <div id="modalBody"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="draw.js"></script>
+  <script src="link.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

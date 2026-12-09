@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#8c1d18">
+  <meta name="robots" content="noindex">
+  <title>Din hemliga tomte 🎅</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #fff; text-align: center;
+      background: radial-gradient(circle at 50% 0%, #c62828 0%, #8c1d18 55%, #4a0f0c 100%);
+      min-height: 100vh; overflow-x: hidden;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+    }
+    .wrap { position: relative; z-index: 2; max-width: 420px; width: 100%; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    p { margin: 6px 0; font-size: 18px; opacity: .92; }
+    .gift {
+      margin: 28px auto 18px; width: 170px; height: 170px; border: 0; padding: 0;
+      background: none; font-size: 130px; line-height: 1; cursor: pointer;
+      animation: wiggle 2.4s ease-in-out infinite;
+      filter: drop-shadow(0 10px 18px rgba(0,0,0,.35));
+    }
+    .hint { font-size: 17px; font-weight: 600; }
+    .result { display: none; }
+    .revealed .result { display: block; animation: pop .5s ease-out; }
+    .revealed .gift, .revealed .hint { display: none; }
+    .card {
+      background: #fff; color: #2a2522; border-radius: 20px; padding: 24px 18px;
+      margin: 22px 0 16px; box-shadow: 0 14px 40px rgba(0,0,0,.3);
+    }
+    .card .label { font-size: 16px; color: #776d66; }
+    .card .name { font-size: 38px; font-weight: 800; color: #b3261e; margin: 6px 0 4px; overflow-wrap: anywhere; }
+    .info { font-size: 17px; margin: 10px 0; }
+    .rhyme { display: inline-block; background: rgba(255,255,255,.16); border-radius: 999px; padding: 8px 14px; margin-top: 6px; }
+    .secret { font-size: 15px; opacity: .8; margin-top: 18px; }
+    .error .card .name { font-size: 22px; }
+    @keyframes wiggle {
+      0%, 70%, 100% { transform: rotate(0); }
+      75% { transform: rotate(-8deg); } 80% { transform: rotate(8deg); }
+      85% { transform: rotate(-6deg); } 90% { transform: rotate(5deg); }
+    }
+    @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .snow { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+    .flake { position: absolute; top: -20px; color: #fff; opacity: .8; animation: fall linear infinite; }
+    @keyframes fall { to { transform: translateY(110vh) rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .gift, .flake { animation: none; }
+      .snow { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="snow" id="snow"></div>
+  <div class="wrap" id="app">
+    <noscript><p>Du behöver slå på JavaScript för att se din hemliga person.</p></noscript>
+  </div>
+
+  <script src="link.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      const app = document.getElementById('app');
+      const code = location.hash.slice(1);
+      const d = code ? TomteLink.decode(code) : null;
+
+      if (!d || !d.t) {
+        app.className = 'error';
+        app.innerHTML = '<h1>🎅 Hoppsan!</h1><div class="card"><div class="name">Länken verkar inte vara hel.</div>' +
+          '<div class="label">Kontrollera att hela länken från sms:et kom med, eller be den som ordnar Hemliga tomten att skicka den igen.</div></div>';
+      } else {
+        const price = d.p ? esc(d.p) + ' kr' : '';
+        app.innerHTML =
+          '<h1>Hej ' + esc(d.f) + '! 🎅</h1>' +
+          '<p>Du är hemlig tomte i <b>' + esc(d.g) + '</b>.</p>' +
+          '<button class="gift" id="gift" aria-label="Öppna paketet">🎁</button>' +
+          '<div class="hint">Tryck på paketet för att se vem du ska köpa en julklapp till</div>' +
+          '<div class="result">' +
+            '<div class="card"><div class="label">Du ska köpa en julklapp till</div>' +
+            '<div class="name">' + esc(d.t) + '</div></div>' +
+            (price ? '<div class="info">Maxpris: <b>' + price + '</b></div>' : '') +
+            (d.r ? '<div class="rhyme">✍️ Glöm inte att skriva ett rim på paketet!</div>' : '') +
+            '<div class="secret">🤫 Håll det hemligt!</div>' +
+          '</div>';
+        document.getElementById('gift').onclick = function () { app.classList.add('revealed'); };
+      }
+
+      // Snöfall
+      const snow = document.getElementById('snow');
+      for (let i = 0; i < 28; i++) {
+        const f = document.createElement('span');
+        f.className = 'flake';
+        f.textContent = Math.random() < .5 ? '❄' : '•';
+        f.style.left = Math.random() * 100 + 'vw';
+        f.style.fontSize = (8 + Math.random() * 14) + 'px';
+        f.style.animationDuration = (6 + Math.random() * 9) + 's';
+        f.style.animationDelay = (-Math.random() * 15) + 's';
+        snow.appendChild(f);
+      }
+    })();
+  </script>
+</body>
+</html>
