@@ -1,5 +1,5 @@
 // Gör appen tillgänglig även utan nät. Hämtar alltid ny version när det går.
-const CACHE = 'hemliga-tomten-v3';
+const CACHE = 'hemliga-tomten-v4';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'draw.js', 'link.js', 'v.html',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',

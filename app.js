@@ -4,7 +4,7 @@
   const STORE_KEY = 'tomte.groups.v1';
   const TEMPLATE_KEY = 'tomte.template.v1';
   const ME_KEY = 'tomte.me.v1';
-  const APP_VERSION = 3;
+  const APP_VERSION = 4;
 
   const DEFAULT_TEMPLATE =
 `Hej [NAMN]! 🎅
@@ -433,7 +433,8 @@ Berätta inte för någon! 🤫`;
     main.innerHTML = `
       <h2>Vilka är med?</h2>
       <p class="lead">Lägg till alla som ska vara med i lottningen.</p>
-      ${hasContacts ? `<button class="btn soft block" id="pickContacts">📇 Välj från kontakter</button>` : ''}
+      ${hasContacts ? `<button class="btn soft block" id="pickContacts">📇 Välj från kontakter</button>
+        <p class="small muted" style="margin:8px 4px 0">Tryck på varje kontakt så att den får en bock ✓. Tryck sedan på <b>Klart</b>.</p>` : ''}
       <div class="card" style="margin-top:14px">
         <label class="field"><span>Namn</span>
           <input type="text" id="pName" placeholder="Namn" autocomplete="off" autocapitalize="words">
@@ -532,7 +533,10 @@ Berätta inte för någon! 🤫`;
       return;
     }
     if (!contacts || !contacts.length) {
-      toast('Inga kontakter valdes');
+      await alertBox('Inga kontakter valdes',
+        'Telefonen skickade inga kontakter till appen.<br><br>' +
+        'I listan med kontakter måste du <b>trycka på varje person</b> så att den får en bock ✓ i stället för sin bokstav. ' +
+        'Tryck sedan på <b>Klart</b> uppe till höger.');
       return;
     }
 
