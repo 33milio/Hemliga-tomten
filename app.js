@@ -4,6 +4,7 @@
   const STORE_KEY = 'tomte.groups.v1';
   const TEMPLATE_KEY = 'tomte.template.v1';
   const ME_KEY = 'tomte.me.v1';
+  const APP_VERSION = 3;
 
   const DEFAULT_TEMPLATE =
 `Hej [NAMN]! 🎅
@@ -94,6 +95,32 @@ Berätta inte för någon! 🤫`;
 
   function cleanPhone(phone) { return (phone || '').replace(/[^\d+]/g, ''); }
 
+  // Svenska nummer visas som 070-123 45 67, oavsett hur de skrivits.
+  function formatPhone(phone) {
+    const raw = (phone || '').trim();
+    let d = cleanPhone(raw);
+    if (!d) return raw;
+    if (d.startsWith('+46')) d = '0' + d.slice(3);
+    else if (d.startsWith('0046')) d = '0' + d.slice(4);
+    else if (d.startsWith('+') || d.startsWith('00')) return raw; // utländskt nummer
+    else if (!d.startsWith('0') && /^7\d{8}$/.test(d)) d = '0' + d; // 701234567
+    if (d.startsWith('00')) d = d.slice(1); // +46 (0)70…
+    if (!/^0\d+$/.test(d)) return raw;
+    const group = (rest, sizes) => {
+      const out = []; let i = 0;
+      for (const n of sizes) { out.push(rest.slice(i, i + n)); i += n; }
+      return out.join(' ');
+    };
+    const restSizes = { 5: [3, 2], 6: [2, 2, 2], 7: [3, 2, 2], 8: [3, 3, 2] };
+    if (d.startsWith('08')) {
+      const rest = d.slice(2);
+      return restSizes[rest.length] ? '08-' + group(rest, restSizes[rest.length]) : raw;
+    }
+    // Mobilnummer och de flesta andra: 3 siffror riktnummer.
+    const rest = d.slice(3);
+    return restSizes[rest.length] ? d.slice(0, 3) + '-' + group(rest, restSizes[rest.length]) : raw;
+  }
+
   function forbiddenSet(g, exclusions) {
     const set = new Set();
     for (const e of exclusions || g.exclusions) {
@@ -180,7 +207,8 @@ Berätta inte för någon! 🤫`;
         actions.appendChild(btn);
       });
       closeModal = () => close(null);
-      m.onclick = e => { if (e.target === m) close(null); };
+      const openedAt = Date.now();
+      m.onclick = e => { if (e.target === m && Date.now() - openedAt > 800) close(null); };
       m.hidden = false;
       const first = m.querySelector('input');
       if (first) setTimeout(() => first.focus(), 50);
@@ -299,6 +327,7 @@ Berätta inte för någon! 🤫`;
           <button class="mini-btn" data-del="${g.id}" aria-label="Ta bort">🗑</button>
         </div>`;
       }).join('')}
+      <p class="small muted" style="text-align:center;margin-top:28px">Version ${APP_VERSION}</p>
     `;
     $('#newGroup').onclick = () => {
       const g = newGroup();
@@ -352,7 +381,7 @@ Berätta inte för någon! 🤫`;
           <label class="field" style="margin-top:14px"><span>Ditt namn</span>
             <input type="text" id="meName" value="${esc(mePerson(g).name)}" placeholder="Ditt namn" autocapitalize="words" autocomplete="off"></label>
           <label class="field"><span>Ditt telefonnummer (valfritt)</span>
-            <input type="tel" id="mePhone" value="${esc(mePerson(g).phone)}" placeholder="070-123 45 67" autocomplete="off"></label>
+            <input type="tel" id="mePhone" value="${esc(formatPhone(mePerson(g).phone))}" placeholder="070-123 45 67" autocomplete="off"></label>
           <p class="small muted" style="margin:0">Du lottas som alla andra. När det är dags att skicka trycker du på <b>Se min</b> för att se vem du själv ska köpa till – utan att se de andras.</p>` : ''}
       </div>`;
     $('#meYes').onclick = async () => {
@@ -361,7 +390,7 @@ Berätta inte för någon! 🤫`;
       g.includeMe = true;
       if (!mePerson(g)) {
         const m = loadMe();
-        g.people.unshift({ id: uid(), name: m.name || '', phone: m.phone || '', me: true });
+        g.people.unshift({ id: uid(), name: m.name || '', phone: formatPhone(m.phone || ''), me: true });
       }
       save();
       render();
@@ -382,7 +411,8 @@ Berätta inte för någon! 🤫`;
     if (g.includeMe) {
       const me = mePerson(g);
       $('#meName').oninput = e => { me.name = e.target.value.trim(); rememberMe(me); save(); };
-      $('#mePhone').oninput = e => { me.phone = e.target.value.trim(); rememberMe(me); save(); };
+      $('#mePhone').oninput = e => { me.phone = formatPhone(e.target.value); rememberMe(me); save(); };
+      $('#mePhone').onblur = e => { e.target.value = me.phone; };
     }
     const input = $('#groupName');
     input.oninput = () => {
@@ -419,7 +449,7 @@ Berätta inte för någon! 🤫`;
           <li>
             <div class="avatar">${esc(initials(p.name))}</div>
             <div class="who"><div class="name">${esc(p.name)}${p.me ? ' <span class="muted">(du)</span>' : ''}</div>
-              <div class="sub">${p.phone ? esc(p.phone) : (p.me ? 'Du ser din person i appen' : '⚠️ Inget telefonnummer')}</div></div>
+              <div class="sub">${p.phone ? esc(formatPhone(p.phone)) : (p.me ? 'Du ser din person i appen' : '⚠️ Inget telefonnummer')}</div></div>
             <button class="mini-btn" data-edit="${p.id}" aria-label="Ändra">✏️</button>
             <button class="mini-btn" data-remove="${p.id}" aria-label="Ta bort">✕</button>
           </li>`).join('')}</ul>`
@@ -437,7 +467,7 @@ Berätta inte för någon! 🤫`;
         return;
       }
       if (!(await guardDraw(g))) return;
-      g.people.push({ id: uid(), name, phone });
+      g.people.push({ id: uid(), name, phone: formatPhone(phone) });
       save();
       render();
       setTimeout(() => $('#pName') && $('#pName').focus(), 60);
@@ -468,7 +498,7 @@ Berätta inte för någon! 🤫`;
   async function editPerson(g, p) {
     const res = await modal('Ändra deltagare', `
       <label class="field"><span>Namn</span><input type="text" id="eName" value="${esc(p.name)}"></label>
-      <label class="field"><span>Telefonnummer</span><input type="tel" id="ePhone" value="${esc(p.phone)}"></label>`,
+      <label class="field"><span>Telefonnummer</span><input type="tel" id="ePhone" value="${esc(formatPhone(p.phone))}"></label>`,
       [
         { label: 'Avbryt', value: null },
         { label: 'Spara', cls: 'primary', value: () => ({ name: $('#eName').value.trim(), phone: $('#ePhone').value.trim() }) },
@@ -480,7 +510,7 @@ Berätta inte för någon! 🤫`;
       return;
     }
     p.name = res.name;
-    p.phone = res.phone;
+    p.phone = formatPhone(res.phone);
     if (p.me) rememberMe(p);
     save();
     render();
@@ -517,7 +547,7 @@ Berätta inte för någon! 🤫`;
         <input type="checkbox" class="c-on" data-i="${r.i}" checked style="width:22px;height:22px;accent-color:var(--red);flex:none">
         <div class="who">
           <input type="text" class="c-name" data-i="${r.i}" value="${esc(r.name)}" placeholder="Skriv namn">
-          <div class="sub" style="margin-top:4px">${r.tel ? esc(r.tel) : '⚠️ Inget telefonnummer'}</div>
+          <div class="sub" style="margin-top:4px">${r.tel ? esc(formatPhone(r.tel)) : '⚠️ Inget telefonnummer'}</div>
         </div></li>`).join('')}</ul>`;
     const picked = await modal(`Lägg till ${rows.length} ${rows.length === 1 ? 'kontakt' : 'kontakter'}?`, body, [
       { label: 'Avbryt', value: null },
@@ -534,7 +564,7 @@ Berätta inte för någon! 🤫`;
       const name = c.name || c.phone;
       if (!name) { skipped.push('(utan namn)'); continue; }
       if (g.people.some(p => p.name.toLowerCase() === name.toLowerCase())) { skipped.push(name); continue; }
-      g.people.push({ id: uid(), name, phone: c.phone });
+      g.people.push({ id: uid(), name, phone: formatPhone(c.phone) });
       added++;
     }
     save();
@@ -771,7 +801,7 @@ Berätta inte för någon! 🤫`;
           return `<li>
             <div class="avatar">${esc(initials(p.name))}</div>
             <div class="who"><div class="name">${esc(p.name)}</div>
-              <div class="sub">${g.sent[p.id] ? '<span class="status-sent">✓ Skickat</span>' : (phone ? esc(p.phone) : '⚠️ Inget nummer')}</div></div>
+              <div class="sub">${g.sent[p.id] ? '<span class="status-sent">✓ Skickat</span>' : (phone ? esc(formatPhone(p.phone)) : '⚠️ Inget nummer')}</div></div>
             ${phone
               ? `<a class="btn ${g.sent[p.id] ? 'ghost' : 'primary'} sm" data-sms="${p.id}" href="${esc(smsHref(g, p))}">${g.sent[p.id] ? 'Igen' : 'Skicka'}</a>`
               : `<button class="btn soft sm" data-share="${p.id}">Dela</button>`}
@@ -940,6 +970,9 @@ Berätta inte för någon! 🤫`;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+
+  groups.forEach(g => g.people.forEach(p => { p.phone = formatPhone(p.phone); }));
+  save();
 
   render();
 })();
